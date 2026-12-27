@@ -1,0 +1,464 @@
+import { useSignal } from '@preact/signals';
+import { useCallback, useEffect, useMemo, useRef } from 'preact/hooks';
+import { CABS, RIFFS } from '../catalog';
+import { BANDS, center } from '../dsp/features';
+import { EQ, EQ_LIMIT, responseDb } from '../dsp/eq';
+import { lang, num, setLang, t } from '../i18n';
+import * as s from '../store';
+import { t3kEnabled } from '../tone3000';
+import { AmpDrawing } from './AmpDrawing';
+import { Curve } from './Curve';
+import { Knob } from './Knob';
+import { Wave } from './Wave';
+
+const REPO = 'https://github.com/leofdezzz/calco';
+const INK = '#20286f';
+const clock = (x: number) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`;
+const signed = (v: number) => `${v > 0 ? '+' : ''}${num(v)}`;
+
+export function App() {
+  const over = useSignal(false);
+  useEffect(() => {
+    const drop = (e: DragEvent) => {
+      e.preventDefault();
+      over.value = false;
+      const f = e.dataTransfer?.files[0];
+      if (!f) return;
+      if (/\.nam$/i.test(f.name)) void s.importNam(f);
+      else {
+        s.cancel();
+        void s.openSong(f);
+      }
+    };
+    const drag = (e: DragEvent) => {
+      e.preventDefault();
+      over.value = e.type === 'dragover';
+    };
+    const key = (e: KeyboardEvent) => {
+      if (s.stage.value !== 'traced' || e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((e.target as HTMLElement).closest('button, select, input, a, dialog')) return;
+      if (e.key === ' ') {
+        e.preventDefault();
+        s.togglePlay();
+      } else if (e.key.toLowerCase() === 'x') s.hear(s.side.value === 'rig' ? 'record' : 'rig');
+    };
+    addEventListener('drop', drop);
+    addEventListener('dragover', drag);
+    addEventListener('dragleave', drag);
+    addEventListener('keydown', key);
+    return () => {
+      removeEventListener('drop', drop);
+      removeEventListener('dragover', drag);
+      removeEventListener('dragleave', drag);
+      removeEventListener('keydown', key);
+    };
+  }, []);
+  const stage = s.stage.value;
+  return (
+    <div class={`desk is-${stage}${over.value ? ' is-over' : ''}`}>
+      <header>
+        <a class="wordmark" href="./">Calco</a>
+        <nav>
+          <button class="plain" onClick={() => setLang(lang.value === 'es' ? 'en' : 'es')} lang={lang.value === 'es' ? 'en' : 'es'}>
+            {lang.value === 'es' ? 'English' : 'Español'}
+          </button>
+          <a href={REPO}>{t('source_code')}</a>
+        </nav>
+      </header>
+      <main>
+        {stage === 'empty' ? <Empty /> : <SongSheet />}
+        {stage === 'traced' && <GuitarSheet />}
+        {stage === 'traced' && <RigSheet />}
+      </main>
+      <footer>
+        <p>
+          {t('t3kCredit')} <a href="https://www.tone3000.com">tone3000.com</a>
+        </p>
+      </footer>
+      {stage === 'traced' && <Dock />}
+      <div class="toasts" aria-live="polite">
+        {s.error.value && (
+          <p class="toast toast-error" role="alert">
+            {s.error.value}
+            <button onClick={() => (s.error.value = null)}>{t('dismiss')}</button>
+          </p>
+        )}
+        {s.notice.value && <p class="toast">{s.notice.value}</p>}
+      </div>
+      {s.t3kSplash.value && <Splash />}
+    </div>
+  );
+}
+
+function FileButton({ accept, onFile, children, class: cls }: { accept: string; onFile: (f: File) => void; children: string; class?: string }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button class={cls} onClick={() => input.current!.click()}>{children}</button>
+      <input
+        ref={input}
+        type="file"
+        accept={accept}
+        hidden
+        onChange={(e) => {
+          const f = e.currentTarget.files?.[0];
+          e.currentTarget.value = '';
+          if (f) onFile(f);
+        }}
+      />
+    </>
+  );
+}
+
+function Empty() {
+  return (
+    <div class="pad">
+      <div class="copy copy-pink" aria-hidden="true" />
+      <div class="copy copy-yellow" aria-hidden="true" />
+      <section class="sheet sheet-white hero">
+        <h1>{t('headline')}</h1>
+        <div class="hero-side">
+          <p class="intro">{t('intro')}</p>
+          <div class="drop">
+            <strong>{t('drop')}</strong>
+            <div class="row">
+              <FileButton accept="audio/*,.flac,.m4a,.ogg,.opus" onFile={s.openSong} class="main">{t('choose')}</FileButton>
+              <button onClick={s.openDemo}>{t('demo')}</button>
+            </div>
+            <small>{t('private')}</small>
+          </div>
+        </div>
+        <HeroDrawing />
+      </section>
+    </div>
+  );
+}
+
+/** A row of recall-sheet knobs, already marked: the output, shown before the input. */
+function HeroDrawing() {
+  const marks = [38, -52, 14, 71, -20, 96];
+  const p = (cx: number, deg: number, r: number) => {
+    const a = ((deg - 90) * Math.PI) / 180;
+    return [cx + r * Math.cos(a), 80 + r * Math.sin(a)];
+  };
+  return (
+    <svg class="hero-drawing" viewBox="0 0 960 160" aria-hidden="true">
+      {marks.map((d, k) => {
+        const cx = 80 + k * 160;
+        const [x1, y1] = p(cx, d, 20);
+        const [x2, y2] = p(cx, d, 71);
+        return (
+          <g key={k}>
+            {Array.from({ length: 11 }, (_, i) => {
+              const a = (i / 10 - 0.5) * 270;
+              const [ax, ay] = p(cx, a, 64);
+              const [bx, by] = p(cx, a, i % 5 ? 70 : 75);
+              return <line key={i} x1={ax} y1={ay} x2={bx} y2={by} class="ink" stroke-width={i % 5 ? 1.5 : 2.5} />;
+            })}
+            <circle cx={cx} cy="80" r="55" class="ink none" stroke-width="2.5" />
+            <circle cx={cx} cy="80" r="38" class="ink none" stroke-width="1.2" />
+            <path d={`M${x1} ${y1}L${x2} ${y2}`} class="pen stroke-in" style={{ animationDelay: `${0.25 + k * 0.13}s` }} stroke-width="8" stroke-linecap="round" pathLength={1} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function SongSheet() {
+  const song = s.song.value!;
+  const duration = song.left.length / 44100;
+  const r = s.region.value;
+  const working = s.stage.value === 'working';
+  const box = useRef<HTMLDivElement>(null);
+  const drag = useRef<number | null>(null);
+  const position = useCallback(() => {
+    const p = s.activePlayer();
+    return s.previewing.value && p?.playing ? (s.region.value.start + p.position * s.region.value.length) / duration : null;
+  }, [duration]);
+  const move = (start: number) => (s.region.value = { ...s.region.value, start: Math.max(0, Math.min(duration - s.region.value.length, start)) });
+  const timeAt = (e: PointerEvent) => {
+    const b = box.current!.getBoundingClientRect();
+    return ((e.clientX - b.left) / b.width) * duration;
+  };
+  const moved = s.stage.value === 'traced' && (r.start !== s.tracedRegion.value.start || r.length !== s.tracedRegion.value.length);
+  return (
+    <section class="sheet sheet-white song">
+      <div class="sheet-head">
+        <h2>{song.title}</h2>
+        <button class="plain" onClick={s.closeSong}>{t('other')}</button>
+      </div>
+      <div
+        class="picker"
+        ref={box}
+        onPointerDown={(e) => {
+          if (working) return;
+          if (s.previewing.value) s.stopAll();
+          const at = timeAt(e);
+          const inside = at >= r.start && at <= r.start + r.length;
+          drag.current = inside ? at - r.start : r.length / 2;
+          if (!inside) move(at - r.length / 2);
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => drag.current !== null && move(timeAt(e) - drag.current)}
+        onPointerUp={() => (drag.current = null)}
+        onPointerCancel={() => (drag.current = null)}
+      >
+        <Wave audio={song.left} color={INK} position={position} label={song.title} />
+        <div
+          class="frame"
+          role="slider"
+          tabIndex={working ? -1 : 0}
+          aria-label={t('pick')}
+          aria-valuemin={0}
+          aria-valuemax={Math.round(duration - r.length)}
+          aria-valuenow={Math.round(r.start)}
+          aria-valuetext={`${clock(r.start)} – ${clock(r.start + r.length)}`}
+          aria-disabled={working}
+          style={{ left: `${(r.start / duration) * 100}%`, width: `${(r.length / duration) * 100}%` }}
+          onKeyDown={(e) => {
+            const d = { ArrowLeft: -1, ArrowRight: 1, PageUp: 10, PageDown: -10 }[e.key];
+            if (!d || working) return;
+            e.preventDefault();
+            move(r.start + d);
+          }}
+        >
+          <span>{clock(r.start)}</span>
+          <span>{clock(r.start + r.length)}</span>
+        </div>
+      </div>
+      {working ? (
+        <div class="work" role="status">
+          <p>{s.progress.value.text}</p>
+          <progress value={s.progress.value.value ?? undefined} max={1} />
+          <button onClick={s.cancel}>{t('cancel')}</button>
+        </div>
+      ) : (
+        <div class="row">
+          {(s.stage.value === 'song' || moved) && (
+            <button class="main" onClick={s.trace}>{t(moved ? 'retrace' : 'extract')}</button>
+          )}
+          <button onClick={s.preview}>{t(s.previewing.value ? 'stopPreview' : 'preview')}</button>
+          <label class="field">
+            {t('length')}
+            <select
+              value={r.length}
+              onChange={(e) => {
+                const length = Math.min(duration, Number(e.currentTarget.value));
+                s.region.value = { length, start: Math.min(r.start, duration - length) };
+              }}
+            >
+              {[...new Set([8, 16, 30, 45].map((x) => Math.min(x, duration)).concat(r.length))].sort((a, b) => a - b).map((x) => (
+                <option key={x} value={x}>{Math.round(x)} s</option>
+              ))}
+            </select>
+          </label>
+          {s.stage.value === 'song' && <p class="hint">{t('pick')}</p>}
+        </div>
+      )}
+    </section>
+  );
+}
+
+const loopPosition = () => {
+  const p = s.activePlayer();
+  return s.playing.value && s.side.value === 'record' && p ? p.position : null;
+};
+
+function GuitarSheet() {
+  const stem = s.stem.value!;
+  return (
+    <section class="sheet sheet-yellow guitar">
+      <div class="sheet-head">
+        <h2>{t('guitar')}</h2>
+        <button class="plain" onClick={s.saveStem}>{t('saveStem')}</button>
+      </div>
+      <Wave audio={stem.left} color={INK} position={loopPosition} label={t('guitar')} />
+      {s.song.value!.demo && <p class="hint">{t('demoNote')}</p>}
+    </section>
+  );
+}
+
+function RigSheet() {
+  const amp = s.amp.value;
+  const set = s.settings.value;
+  const hint = s.suggestion.value;
+  const update = (patch: Partial<typeof set>) => (s.settings.value = { ...set, ...patch });
+  const eqMark = hint?.eq.map((x) => Math.round(x * 2) / 2);
+  const changed = hint && (set.gain !== hint.gain || s.cabId.value !== hint.cab || eqMark!.some((x, i) => x !== set.eq[i]));
+  // The prediction follows the EQ knobs; drive and cab changes need the ears.
+  const rig = useMemo(() => {
+    if (!hint) return null;
+    return center(hint.spectrum.map((v, i) => v + EQ.reduce((sum, b, k) => sum + responseDb(b, set.eq[k], BANDS[i]) - responseDb(b, hint.eq[k], BANDS[i]), 0)));
+  }, [hint, set.eq]);
+  const top = s.matches.value.slice(0, 3);
+  const shown = [...top, ...s.matches.value.filter((m) => !top.includes(m) && (m.amp === amp.id || s.extraAmps.value.some((a) => a.id === m.amp)))];
+  return (
+    <section class="sheet sheet-pink rig">
+      <h2 class="rig-title">{t('rig')}</h2>
+      <div class="rig-amp">
+        <AmpDrawing amp={amp} cab={s.cabId.value} />
+        <div class="rig-name">
+          <h3>{amp.name}</h3>
+          <p>{amp.character[lang.value]}</p>
+          {amp.tone && (
+            <div class="t3k-tone">
+              {amp.tone.images?.[0] && <img src={amp.tone.images[0]} alt="" crossorigin="anonymous" />}
+              <img class="t3k-mark" src="./brand/tone3000-logo.svg" alt="TONE3000" />
+              <a href={amp.tone.url}>{amp.tone.user.display_name ?? amp.tone.user.username}</a>
+              <span>{amp.tone.gear === 'amp-cab' ? 'Amp + Cab' : 'Amp'}, NAM</span>
+              <label class="field">
+                {t('model')}
+                <select value={amp.modelId} onChange={(e) => s.chooseModel(Number(e.currentTarget.value))}>
+                  {amp.models!.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
+              </label>
+            </div>
+          )}
+          <label class="field">
+            {t('cab')}
+            <select value={s.cabId.value} onChange={(e) => s.chooseCab(e.currentTarget.value)}>
+              {CABS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              <option value="none">{t('noCab')}</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="panel">
+        <Knob label={t('drive')} value={set.gain} min={-24} max={24} step={0.5} mark={hint?.gain ?? null} format={signed} onChange={(gain) => update({ gain })} />
+        {EQ.map((b, i) => (
+          <Knob key={b.id} label={t(b.id)} value={set.eq[i]} min={-EQ_LIMIT} max={EQ_LIMIT} step={0.5} mark={eqMark?.[i] ?? null} format={signed} onChange={(v) => update({ eq: set.eq.map((x, k) => (k === i ? v : x)) })} />
+        ))}
+        <Knob label={t('reverb')} value={set.reverb * 100} min={0} max={100} step={1} mark={null} format={(v) => `${Math.round(v)}%`} onChange={(v) => update({ reverb: v / 100 })} />
+        <Knob label={t('volume')} value={set.volume} min={-24} max={12} step={0.5} mark={null} format={signed} onChange={(volume) => update({ volume })} />
+      </div>
+      <div class="row panel-foot">
+        <button class="main" onClick={s.copySettings}>{t('copy')}</button>
+        {changed && <button onClick={s.resetToSuggestion}>{t('reset')}</button>}
+        <p class="hint">{t('penNote')}</p>
+      </div>
+      <div class="rig-lower">
+        <fieldset class="candidates">
+          <legend title={t('withinHint')}>{t('candidates')}</legend>
+          {shown.map((m) => {
+            const a = s.amps.value.find((x) => x.id === m.amp)!;
+            return (
+              <label key={m.amp}>
+                <input type="radio" name="amp" checked={m.amp === amp.id} onChange={() => s.chooseAmp(m.amp)} />
+                <span class="cand-name">{a.name}</span>
+                <span class="cand-gap">{t('within', num(m.spectrumError))}</span>
+              </label>
+            );
+          })}
+          {top.every((m) => m.spectrumError > 3.5) && <p class="far">{t('far')}</p>}
+          <p class="hint">{t('withinHint')}</p>
+        </fieldset>
+        {s.print.value && <Curve record={s.print.value} rig={rig} />}
+        <div class="more">
+          <h3>{t('moreTones')}</h3>
+          <p>{t('importHint')}</p>
+          <div class="row">
+            <FileButton accept=".nam" onFile={s.importNam}>{t('importNam')}</FileButton>
+            {t3kEnabled ? (
+              <button class="t3k-button" onClick={() => (s.t3kSplash.value = true)}>{t('browse')}</button>
+            ) : (
+              <a class="button" href="https://www.tone3000.com/search?architecture=2" target="_blank" rel="noopener">{t('visit')}</a>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Dock() {
+  const side = s.side.value;
+  const live = s.liveInfo.value;
+  const meter = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!live) return;
+    const buf = new Float32Array(1024);
+    let raf = 0;
+    const tick = () => {
+      const input = s.activePlayer()?.liveInput;
+      const m = input?.meters[input.channel];
+      if (m && meter.current) {
+        m.getFloatTimeDomainData(buf);
+        const peak = buf.reduce((a, x) => Math.max(a, Math.abs(x)), 1e-5);
+        meter.current.style.transform = `scaleX(${Math.max(0, Math.min(1, 1 + (20 * Math.log10(peak)) / 60))})`;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, [live]);
+  return (
+    <aside class={`dock dock-${side}`} aria-label={t('playing')}>
+      <button class="play" onClick={s.togglePlay} aria-label={t(s.playing.value ? 'stop' : 'play')}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">{s.playing.value ? <rect x="5" y="5" width="14" height="14" /> : <path d="M6 3.5L20.5 12L6 20.5Z" />}</svg>
+      </button>
+      <div class="switch" role="group">
+        <button class="to-record" aria-pressed={side === 'record'} onClick={() => s.hear('record')}>{t('record')}</button>
+        <button class="to-rig" aria-pressed={side === 'rig'} onClick={() => s.hear('rig')}>{t('yourRig')}</button>
+      </div>
+      {side === 'record' ? (
+        <div class="dock-options">
+          <label class="check"><input type="radio" name="rec" checked={s.recordMode.value === 'guitar'} onChange={() => s.setRecordMode('guitar')} />{t('guitarOnly')}</label>
+          <label class="check"><input type="radio" name="rec" checked={s.recordMode.value === 'song'} onChange={() => s.setRecordMode('song')} />{t('songMix')}</label>
+        </div>
+      ) : (
+        <div class="dock-options">
+          <label class="field">
+            {t('source')}
+            <select value={s.source.value} onChange={(e) => {
+              const v = e.currentTarget.value;
+              // Until the input opens, keep showing what is really playing.
+              e.currentTarget.value = s.source.value;
+              void s.setSource(v);
+            }}>
+              <option value="live">{t('myGuitar')}</option>
+              {RIFFS.map((r) => <option key={r.id} value={r.id}>{t('riff', r.name)}</option>)}
+            </select>
+          </label>
+          {live && (
+            <>
+              <label class="field">
+                {t('input')}
+                <select value={live.deviceId} onChange={(e) => s.setSource('live', e.currentTarget.value)}>
+                  {s.devices.value.map((d) => <option key={d.deviceId} value={d.deviceId}>{d.label || t('input')}</option>)}
+                </select>
+              </label>
+              {live.channels > 1 && (
+                <label class="field">
+                  {t('channel')}
+                  <select value={live.channel} onChange={(e) => s.setChannel(Number(e.currentTarget.value))}>
+                    {Array.from({ length: live.channels }, (_, i) => <option key={i} value={i}>{i + 1}</option>)}
+                  </select>
+                </label>
+              )}
+              <span class="meter" aria-hidden="true"><i ref={meter} /></span>
+              <button onClick={s.setLevel} disabled={s.levelling.value}>{t(s.levelling.value ? 'levelling' : 'level')}</button>
+              <label class="check"><input type="checkbox" checked={s.withBand.value} onChange={(e) => (s.withBand.value = e.currentTarget.checked)} />{t('band')}</label>
+              <small>{t('feedback')}</small>
+            </>
+          )}
+        </div>
+      )}
+    </aside>
+  );
+}
+
+function Splash() {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => ref.current!.showModal(), []);
+  return (
+    <dialog ref={ref} onClose={() => (s.t3kSplash.value = false)} aria-label="TONE3000">
+      <div class="splash-logos"><span class="wordmark">Calco</span><img src="./brand/tone3000-logo.svg" alt="TONE3000" /></div>
+      <p>{t('t3kSplash')}</p>
+      <div class="row">
+        <button class="main" onClick={s.browseTone3000}>{t('continue')}</button>
+        <button onClick={() => ref.current!.close()}>{t('close')}</button>
+      </div>
+    </dialog>
+  );
+}

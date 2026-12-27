@@ -1,0 +1,105 @@
+<p align="right"><a href="README.es.md">Español</a></p>
+
+# Calco
+
+**Trace the guitar sound of any song.** Drop a song in and Calco pulls out the guitar, finds the amp, cab and settings that come closest, and lets you play through them, all in the browser.
+
+### [Open Calco](https://leofdezzz.github.io/calco/)
+
+![Tracing the demo song, switching between the record and the rig, and turning a knob](docs/demo.gif)
+
+*Calco* is Spanish for a carbon copy.
+
+## What it does
+
+1. **Pulls out the guitar.** You frame 8 to 45 seconds of the song and [Demucs](https://github.com/facebookresearch/demucs) separates it on your own machine.
+2. **Finds the rig.** The guitar is compared with seven real amps, captured with [Neural Amp Modeler](https://www.neuralampmodeler.com/) A2 by [TONE3000](https://www.tone3000.com), at seven gain settings and through four cabs.
+3. **Writes down the settings.** Drive, five EQ bands and cab, marked in red pen like a studio recall sheet. Copy them as text for your own plugin or pedal.
+4. **Lets you play it.** Plug in your guitar, or use one of six dry riffs, and switch between the record and your rig at matched volume. You can also play over the song with its guitar turned down.
+
+Add any `.nam` file and Calco listens to it and ranks it with the rest.
+
+There is no server and no account. The song never leaves your computer.
+
+![The rig sheet: amp, knobs with the traced settings in red, closest amps and spectrum](docs/rig.png)
+
+## How close does it get?
+
+I tested it with riffs the matcher had never seen, played through known amps at random gain, cab and EQ. The scripts to repeat it are in the repository.
+
+| | Right amp first | Right amp in the top three | By chance |
+| --- | --- | --- | --- |
+| Guitar on its own (112 cases) | 63% | 92% | 14% / 43% |
+| Guitar pulled out of a full mix (21 cases) | 38% | 81% | 14% / 43% |
+
+On those 21 mixes, the suggested rig landed 4.0 dB from the original spectrum on average. One fixed amp for everything landed at 6.7 dB, and separation alone already adds 3.6 dB.
+
+So treat the result as a strong starting point, and try all three amps. In particular:
+
+- **Drive is the least certain knob.** Many amps sound alike over a wide range of gain. Set it by ear.
+- **It only knows the amps it has.** If nothing is close, Calco says so. Add a capture that suits the song.
+- **Effects are not detected.** Heavy delay, reverb, wah or fuzz will confuse it.
+- **Two guitars count as one.** Pick a part where one of them stands out.
+
+## Playing through it
+
+Use an audio interface and headphones. Choose **My guitar** in the bar at the bottom, pick the input, then press **Set my level** and play hard for four seconds. That brings your guitar to the level the amps were compared at, so the drive setting means the same thing for you.
+
+Shortcuts: <kbd>Space</kbd> plays and stops, <kbd>X</kbd> switches between the record and your rig. Double-click a knob to send it back to its red mark.
+
+## Browser support
+
+Tested in Chrome 159 on Linux. Firefox and Safari should work but have not been tested yet; reports are welcome.
+
+The first trace downloads a 55 MB model, which the browser keeps. After that, 16 seconds of music took about 9 seconds on an integrated Intel GPU (WebGPU) and 18 seconds on the CPU of the same laptop.
+
+## Run it yourself
+
+Needs Node 24 or later.
+
+```sh
+git clone https://github.com/leofdezzz/calco
+cd calco
+npm install
+npm run dev
+```
+
+### TONE3000 catalog
+
+With an API key, the rig sheet gets a **Browse TONE3000** button that opens the full catalog and brings the chosen capture back. Create a publishable key on tone3000.com under Settings, API Keys, and put it in `.env.local`:
+
+```sh
+VITE_TONE3000_KEY=t3k_pub_...
+```
+
+Without a key, download a `.nam` from TONE3000 and add it by hand. This round trip has been tested against simulated responses, not yet with a live key.
+
+## How it works
+
+| | |
+| --- | --- |
+| `src/dsp/demucs.ts` | STFT and inverse around the HTDemucs graph |
+| `src/workers/separate.ts` | Runs the model on WebGPU, or on the CPU if that fails |
+| `src/dsp/features.ts` | Turns audio into a print: 21 bands of spectrum and 3 measures of saturation |
+| `src/dsp/match.ts` | Compares the print with 686 reference prints, fitting the EQ for each amp and cab |
+| `src/dsp/nam-offline.ts` | Hosts the NAM worklet outside an AudioContext, so amps are measured with the engine that plays them |
+| `scripts/build-prints.ts` | Renders the reference prints |
+
+To rebuild the prints or repeat the evaluation, clone [nam-wasm](https://github.com/tone-3000/nam-wasm) and have `ffmpeg` installed:
+
+```sh
+export NAM_LIBRARY=/path/to/nam-wasm/library EVAL_DIR=/tmp/calco-eval
+mkdir -p $EVAL_DIR
+node scripts/build-prints.ts
+node scripts/eval-render.ts
+python scripts/eval-mix.py backing.wav htdemucs_6s_fp16weights.onnx  # see the file for both inputs
+node scripts/evaluate.ts
+```
+
+## Contributing
+
+The most useful things right now: reports from Firefox, Safari and real guitars, songs where the answer is known and Calco gets it wrong, and better ways to estimate drive. Run `npm test` and `npm run build` before opening a pull request.
+
+## Credits and license
+
+MIT. The captures, cabs and riffs come from TONE3000's open library, and the demo song was made for Calco from one of those riffs. See [THIRD_PARTY.md](THIRD_PARTY.md). Calco is not affiliated with TONE3000 or any amp maker.
