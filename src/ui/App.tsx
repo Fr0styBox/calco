@@ -5,6 +5,7 @@ import { BANDS, center } from '../dsp/features';
 import { EQ, EQ_LIMIT, responseDb } from '../dsp/eq';
 import { lang, num, setLang, t } from '../i18n';
 import * as s from '../store';
+import { DELAY_MAX, DELAY_MIN } from '../share';
 import { canListen } from '../audio/listen';
 import { searchSongs, youtubeUrl, type Found } from '../search';
 import { t3kEnabled } from '../tone3000';
@@ -37,25 +38,29 @@ export function App() {
       over.value = e.type === 'dragover';
     };
     const key = (e: KeyboardEvent) => {
-      if (s.stage.value !== 'traced' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const shared = s.stage.value === 'shared';
+      if ((!shared && s.stage.value !== 'traced') || e.ctrlKey || e.metaKey || e.altKey) return;
       if ((e.target as HTMLElement).closest('button, select, input, a, dialog')) return;
       if (e.key === ' ') {
         e.preventDefault();
         s.togglePlay();
-      } else if (e.key.toLowerCase() === 'x') s.hear(s.side.value === 'rig' ? 'record' : 'rig');
+      } else if (e.key.toLowerCase() === 'x' && !shared) s.hear(s.side.value === 'rig' ? 'record' : 'rig');
     };
     addEventListener('drop', drop);
     addEventListener('dragover', drag);
     addEventListener('dragleave', drag);
     addEventListener('keydown', key);
+    addEventListener('hashchange', s.openAddress);
     return () => {
       removeEventListener('drop', drop);
       removeEventListener('dragover', drag);
       removeEventListener('dragleave', drag);
       removeEventListener('keydown', key);
+      removeEventListener('hashchange', s.openAddress);
     };
   }, []);
   const stage = s.stage.value;
+  const playable = stage === 'traced' || stage === 'shared';
   return (
     <div class={`desk is-${stage}${over.value ? ' is-over' : ''}`}>
       <header>
@@ -68,16 +73,17 @@ export function App() {
         </nav>
       </header>
       <main>
-        {stage === 'empty' ? <Empty /> : <SongSheet />}
+        {stage === 'empty' ? <Empty /> : stage === 'shared' ? <SharedSheet /> : <SongSheet />}
         {stage === 'traced' && <GuitarSheet />}
-        {stage === 'traced' && <RigSheet />}
+        {playable && <RigSheet />}
+        {stage === 'empty' && <Library />}
       </main>
       <footer>
         <p>
-          {t('t3kCredit')} <a href="https://www.tone3000.com">tone3000.com</a>
+          {t('t3kCredit')} <a href="https://www.tone3000.com">tone3000.com</a> <a href="https://github.com/guitarlum/VoLum">VoLum</a>
         </p>
       </footer>
-      {stage === 'traced' && <Dock />}
+      {playable && <Dock />}
       <div class="toasts" aria-live="polite">
         {s.error.value && (
           <p class="toast toast-error" role="alert">
@@ -139,6 +145,43 @@ function Empty() {
     </div>
   );
 }
+
+function Library() {
+  if (!s.library.value.length) return null;
+  return (
+    <section class="library">
+      <h2>{t('libraryTitle')}</h2>
+      <p>{t('libraryNote')}</p>
+      <ul>
+        {s.library.value.map((x) => (
+          <li key={x.id}>
+            <a href={`#sound=${x.id}`}>{x.song}</a>
+            <span>{s.ampName(s.amps.value.find((a) => a.id === x.amp)!)}</span>
+            <span>{t('by', x.by)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function SharedSheet() {
+  return (
+    <section class="sheet sheet-white shared">
+      <div class="sheet-head">
+        <h2>{s.shared.value!.song}</h2>
+        <button class="plain" onClick={s.closeSong}>{t('traceOwn')}</button>
+      </div>
+      <p>{t('sharedNote')}</p>
+    </section>
+  );
+}
+
+const submitUrl = () => {
+  const link = s.shareLink();
+  const title = s.song.value?.title ?? s.shared.value?.song ?? '';
+  return link && `${REPO}/issues/new?${new URLSearchParams({ template: 'sound.yml', title: `Sound: ${title}`, link })}`;
+};
 
 function Finder() {
   const text = useSignal('');
@@ -366,10 +409,11 @@ function RigSheet() {
   const hint = s.suggestion.value;
   const update = (patch: Partial<typeof set>) => (s.settings.value = { ...set, ...patch });
   const eqMark = hint?.eq.map((x) => Math.round(x * 2) / 2);
-  const changed = hint && (set.gain !== hint.gain || s.cabId.value !== hint.cab || eqMark!.some((x, i) => x !== set.eq[i]));
+  const delay = s.delayMark.value;
+  const changed = hint && (set.delay !== (delay?.delay ?? 0) || (delay && set.time !== delay.time) || set.gain !== hint.gain || s.cabId.value !== hint.cab || eqMark!.some((x, i) => x !== set.eq[i]));
   // The prediction follows the EQ knobs; drive and cab changes need the ears.
   const rig = useMemo(() => {
-    if (!hint) return null;
+    if (!hint?.spectrum) return null;
     return center(hint.spectrum.map((v, i) => v + EQ.reduce((sum, b, k) => sum + responseDb(b, set.eq[k], BANDS[i]) - responseDb(b, hint.eq[k], BANDS[i]), 0)));
   }, [hint, set.eq]);
   const top = s.matches.value.slice(0, 3);
@@ -381,7 +425,7 @@ function RigSheet() {
         <AmpDrawing amp={amp} cab={s.cabId.value} />
         <div class="rig-name">
           <h3>{amp.name}</h3>
-          <p>{amp.character[lang.value]}</p>
+          <p>{amp.character[lang.value]}{amp.setting && `, ${t(amp.setting === 'low' ? 'gainLow' : 'gainHigh')}`}</p>
           {amp.tone && (
             <div class="t3k-tone">
               {amp.tone.images?.[0] && <img src={amp.tone.images[0]} alt="" crossorigin="anonymous" />}
@@ -410,15 +454,21 @@ function RigSheet() {
         {EQ.map((b, i) => (
           <Knob key={b.id} label={t(b.id)} value={set.eq[i]} min={-EQ_LIMIT} max={EQ_LIMIT} step={0.5} mark={eqMark?.[i] ?? null} format={signed} onChange={(v) => update({ eq: set.eq.map((x, k) => (k === i ? v : x)) })} />
         ))}
-        <Knob label={t('reverb')} value={set.reverb * 100} min={0} max={100} step={1} mark={null} format={(v) => `${Math.round(v)}%`} onChange={(v) => update({ reverb: v / 100 })} />
+        <Knob label={t('reverb')} value={set.reverb * 100} min={0} max={100} step={1} mark={s.shared.value?.reverb ? s.shared.value.reverb * 100 : null} format={(v) => `${Math.round(v)}%`} onChange={(v) => update({ reverb: v / 100 })} />
+        <Knob label={t('delay')} value={set.delay * 100} min={0} max={80} step={1} mark={delay ? delay.delay * 100 : null} format={(v) => `${Math.round(v)}%`} onChange={(v) => update({ delay: v / 100 })} />
+        <Knob label={t('delayTime')} value={set.time * 1000} min={DELAY_MIN * 1000} max={DELAY_MAX * 1000} step={1} mark={delay ? delay.time * 1000 : null} format={(v) => `${Math.round(v)} ms`} onChange={(v) => update({ time: v / 1000 })} />
         <Knob label={t('volume')} value={set.volume} min={-24} max={12} step={0.5} mark={null} format={signed} onChange={(volume) => update({ volume })} />
       </div>
       <div class="row panel-foot">
-        <button class="main" onClick={s.copySettings}>{t('copy')}</button>
+        <button class="main" onClick={s.exportRig}>{t('exportRig')}</button>
+        <button onClick={s.copySettings}>{t('copy')}</button>
+        <button onClick={s.copyLink}>{t('share')}</button>
+        {s.stage.value === 'traced' && !s.song.value!.demo && submitUrl() && <a class="button" href={submitUrl()!} target="_blank" rel="noopener">{t('submit')}</a>}
         {changed && <button onClick={s.resetToSuggestion}>{t('reset')}</button>}
-        <p class="hint">{t('penNote')}</p>
+        <p class="hint">{t('penNote')} {t('driveNote')}</p>
+        {s.echo.value && <p class="hint">{t('delayFound', Math.round(s.echo.value.time * 1000), Math.round(s.echo.value.mix * 100))}</p>}
       </div>
-      <div class="rig-lower">
+      {s.stage.value === 'traced' && <div class="rig-lower">
         <fieldset class="candidates">
           <legend title={t('withinHint')}>{t('candidates')}</legend>
           {shown.map((m) => {
@@ -426,7 +476,7 @@ function RigSheet() {
             return (
               <label key={m.amp}>
                 <input type="radio" name="amp" checked={m.amp === amp.id} onChange={() => s.chooseAmp(m.amp)} />
-                <span class="cand-name">{a.name}</span>
+                <span class="cand-name">{s.ampName(a)}</span>
                 <span class="cand-gap">{t('within', num(m.spectrumError))}</span>
               </label>
             );
@@ -447,7 +497,7 @@ function RigSheet() {
             )}
           </div>
         </div>
-      </div>
+      </div>}
     </section>
   );
 }
@@ -478,10 +528,10 @@ function Dock() {
       <button class="play" onClick={s.togglePlay} aria-label={t(s.playing.value ? 'stop' : 'play')}>
         <svg viewBox="0 0 24 24" aria-hidden="true">{s.playing.value ? <rect x="5" y="5" width="14" height="14" /> : <path d="M6 3.5L20.5 12L6 20.5Z" />}</svg>
       </button>
-      <div class="switch" role="group">
+      {s.stage.value === 'traced' && <div class="switch" role="group">
         <button class="to-record" aria-pressed={side === 'record'} onClick={() => s.hear('record')}>{t('record')}</button>
         <button class="to-rig" aria-pressed={side === 'rig'} onClick={() => s.hear('rig')}>{t('yourRig')}</button>
-      </div>
+      </div>}
       {side === 'record' ? (
         <div class="dock-options">
           <label class="check"><input type="radio" name="rec" checked={s.recordMode.value === 'guitar'} onChange={() => s.setRecordMode('guitar')} />{t('guitarOnly')}</label>
@@ -519,7 +569,7 @@ function Dock() {
               )}
               <span class="meter" aria-hidden="true"><i ref={meter} /></span>
               <button onClick={s.setLevel} disabled={s.levelling.value}>{t(s.levelling.value ? 'levelling' : 'level')}</button>
-              <label class="check"><input type="checkbox" checked={s.withBand.value} onChange={(e) => (s.withBand.value = e.currentTarget.checked)} />{t('band')}</label>
+              {s.stem.value && <label class="check"><input type="checkbox" checked={s.withBand.value} onChange={(e) => (s.withBand.value = e.currentTarget.checked)} />{t('band')}</label>}
               <small>{t('feedback')}</small>
             </>
           )}

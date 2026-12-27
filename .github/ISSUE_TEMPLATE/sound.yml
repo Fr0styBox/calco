@@ -1,0 +1,40 @@
+name: Add a sound to the library
+description: Share the settings you traced, so others can open them ready to play.
+labels: [sound]
+body:
+  - type: input
+    id: link
+    attributes:
+      label: Link
+      description: From "Copy link" in Calco. It holds the title and the knobs, no audio.
+      placeholder: https://leofdezzz.github.io/calco/#song=...
+    validations:
+      required: true
+  - type: dropdown
+    id: closeness
+    attributes:
+      label: How close is it to the record?
+      description: Switch between Record and Your rig without looking, then answer.
+      options:
+        - 5, I could not tell them apart
+        - 4, close, small differences
+        - 3, same kind of sound
+        - 2, only a starting point
+        - 1, not alike
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Where do these settings come from?
+      options:
+        - Traced by Calco, untouched
+        - Traced by Calco, then adjusted by ear
+        - Set by hand
+    validations:
+      required: true
+  - type: textarea
+    id: gear
+    attributes:
+      label: Is the real gear documented?
+      description: The amp, cab or pedals used on the record, with a link to where it says so. This is how Calco gets checked against real songs.

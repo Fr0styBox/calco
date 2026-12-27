@@ -14,9 +14,11 @@
 
 1. **Takes any song.** Search by name, open it on YouTube, and Calco listens to that tab for 30 seconds. Or use an audio file of your own.
 2. **Pulls out the guitar.** You frame 8 to 45 seconds of the song and [Demucs](https://github.com/facebookresearch/demucs) separates it on your own machine.
-3. **Finds the rig.** The guitar is compared with seven real amps, captured with [Neural Amp Modeler](https://www.neuralampmodeler.com/) A2 by [TONE3000](https://www.tone3000.com), at seven gain settings and through four cabs.
-4. **Writes down the settings.** Drive, five EQ bands and cab, marked in red pen like a studio recall sheet. Copy them as text for your own plugin or pedal.
+3. **Finds the rig.** The guitar is compared with 22 real amps, captured with [Neural Amp Modeler](https://www.neuralampmodeler.com/) A2 by [TONE3000](https://www.tone3000.com) and [VoLum](https://github.com/guitarlum/VoLum), at seven gain settings and through four cabs. If there is a delay pedal on the record, it finds its time and level.
+4. **Writes down the settings.** Drive, five EQ bands and cab, marked in red pen like a studio recall sheet. Copy them as text, or download the capture and an impulse response with the EQ inside, ready for the NAM plugin.
 5. **Lets you play it.** Plug in your guitar, or use one of six dry riffs, and switch between the record and your rig at matched volume. You can also play over the song with its guitar turned down.
+
+**Share it.** Copy a link that opens your sound ready to play, or add it to the library on the home page. A link holds the title and the knobs, never audio.
 
 Add any `.nam` file and Calco listens to it and ranks it with the rest.
 
@@ -30,16 +32,20 @@ I tested it with riffs the matcher had never seen, played through known amps at 
 
 | | Right amp first | Right amp in the top three | By chance |
 | --- | --- | --- | --- |
-| Guitar on its own (112 cases) | 63% | 92% | 14% / 43% |
-| Guitar pulled out of a full mix (21 cases) | 38% | 81% | 14% / 43% |
+| Guitar on its own (592 cases) | 28% | 54% | 5% / 14% |
+| Guitar pulled out of a full mix (51 cases) | 24% | 41% | 5% / 14% |
 
-On those 21 mixes, the suggested rig landed 4.0 dB from the original spectrum on average. One fixed amp for everything landed at 6.7 dB, and separation alone already adds 3.6 dB.
+Naming the amp is hard, because many of the 22 sound alike once cab and EQ are fitted. Getting near the sound goes better: on those 51 mixes the suggested rig landed 3.3 dB from the original spectrum on average. One fixed amp for everything landed at 5.7 dB, and separation alone already adds 2.7 dB. With only seven amps the figure was 3.4 dB, so the extra amps add choice more than closeness.
+
+The delay detector found the right time in all six test mixes with an added delay, and raised no false alarm in 111 dry guitars.
+
+All of this uses mixes made for the test. Nobody has yet compared the results with real songs by ear.
 
 So treat the result as a strong starting point, and try all three amps. In particular:
 
-- **Drive is the least certain knob.** Many amps sound alike over a wide range of gain. Set it by ear.
+- **Drive is a rough guess.** It is off by 7 dB on average, hardly better than leaving it at zero. Set it by ear.
 - **It only knows the amps it has.** If nothing is close, Calco says so. Add a capture that suits the song.
-- **Effects are not detected.** Heavy delay, reverb, wah or fuzz will confuse it.
+- **Delay is the only effect it detects.** Reverb, chorus, wah and fuzz can still confuse it. A loop that repeats exactly can pass for a delay.
 - **Two guitars count as one.** Pick a part where one of them stands out.
 
 ## Playing through it
@@ -84,9 +90,12 @@ Without a key, download a `.nam` from TONE3000 and add it by hand. This round tr
 | `src/search.ts` | Finds songs by name. Titles only: catalogue previews are not licensed for this use |
 | `src/audio/listen.ts` | Records the sound of a tab you pick |
 | `src/dsp/demucs.ts` | STFT and inverse around the HTDemucs graph |
+| `src/dsp/echo.ts` | Finds a delay: an echo is an exact copy, which no player can repeat by hand |
+| `src/dsp/cab-ir.ts` | Bakes cab and EQ into one impulse response for the NAM plugin |
+| `src/share.ts` | Turns a sound into a link, and checks the ones that come in |
 | `src/workers/separate.ts` | Runs the model on WebGPU, or on the CPU if that fails |
 | `src/dsp/features.ts` | Turns audio into a print: 21 bands of spectrum and 3 measures of saturation |
-| `src/dsp/match.ts` | Compares the print with 686 reference prints, fitting the EQ for each amp and cab |
+| `src/dsp/match.ts` | Compares the print with 3,626 reference prints, fitting the EQ for each amp and cab |
 | `src/dsp/nam-offline.ts` | Hosts the NAM worklet outside an AudioContext, so amps are measured with the engine that plays them |
 | `scripts/build-prints.ts` | Renders the reference prints |
 
@@ -101,10 +110,14 @@ python scripts/eval-mix.py backing.wav htdemucs_6s_fp16weights.onnx  # see the f
 node scripts/evaluate.ts
 ```
 
+## The library
+
+**Add to the library** opens a GitHub issue with your link filled in. When a maintainer labels it `approved`, a workflow checks the link, adds the sound to `public/sounds.json` and publishes the site. The issue also asks how close the sound is and whether the real gear is documented, which is how Calco gets checked against real songs.
+
 ## Contributing
 
 The most useful things right now: reports from Firefox, Safari and real guitars, songs where the answer is known and Calco gets it wrong, and better ways to estimate drive. Run `npm test` and `npm run build` before opening a pull request.
 
 ## Credits and license
 
-MIT. The captures, cabs and riffs come from TONE3000's open library, and the demo song was made for Calco from one of those riffs. See [THIRD_PARTY.md](THIRD_PARTY.md). Calco is not affiliated with TONE3000 or any amp maker.
+MIT. The captures come from TONE3000's open library and from VoLum, by Lum. The cabs and riffs are TONE3000's, and the demo song was made for Calco from one of those riffs. See [THIRD_PARTY.md](THIRD_PARTY.md). Calco is not affiliated with TONE3000 or any amp maker.

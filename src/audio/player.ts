@@ -5,7 +5,7 @@ export const RATE = 48000;
 const db = (x: number) => 10 ** (x / 20);
 const base = new URL('./', document.baseURI).href;
 
-export interface RigSettings { gain: number; eq: number[]; reverb: number; volume: number }
+export interface RigSettings { gain: number; eq: number[]; reverb: number; volume: number; delay: number; time: number }
 
 /** Everything audible: the record on one side, the rig on the other, a crossfade between them. */
 export class Player {
@@ -21,6 +21,8 @@ export class Player {
   private readonly reverb: IrNode;
   private readonly eq: BiquadFilterNode[];
   private readonly volume: GainNode;
+  private readonly echo: DelayNode;
+  private readonly echoLevel: GainNode;
   private nam: NamNode;
   private sources: AudioBufferSourceNode[] = [];
   private live: LiveInput | null = null;
@@ -51,6 +53,10 @@ export class Player {
     let last: AudioNode = this.cab.output;
     for (const f of this.eq) last = last.connect(f);
     last.connect(this.reverb.input);
+    this.echo = new DelayNode(ctx, { maxDelayTime: 1, delayTime: 0.4 });
+    this.echoLevel = gain(0);
+    last.connect(this.echo).connect(this.echoLevel).connect(this.reverb.input);
+    this.echo.connect(gain(0.35)).connect(this.echo);
     this.reverb.output.connect(this.volume).connect(this.rigOut).connect(this.master);
     this.record.connect(this.master);
     this.backing.connect(this.master);
@@ -81,6 +87,8 @@ export class Player {
     this.nam.inputGain.setTargetAtTime(db(s.gain), t, 0.02);
     this.eq.forEach((f, i) => f.gain.setTargetAtTime(s.eq[i], t, 0.02));
     this.reverb.setMix(s.reverb);
+    this.echoLevel.gain.setTargetAtTime(s.delay, t, 0.02);
+    this.echo.delayTime.setTargetAtTime(s.time, t, 0.05);
     this.volume.gain.setTargetAtTime(db(s.volume), t, 0.02);
   }
 

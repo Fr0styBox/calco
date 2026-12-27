@@ -1,0 +1,20 @@
+[
+ {
+  "id": "calco-demo",
+  "by": "leofdezzz",
+  "song": "Calco demo",
+  "amp": "jcm800",
+  "cab": "celestion",
+  "gain": 4,
+  "eq": [
+   2,
+   -2,
+   1,
+   2,
+   0
+  ],
+  "reverb": 0,
+  "delay": 0,
+  "time": 0.4
+ }
+]

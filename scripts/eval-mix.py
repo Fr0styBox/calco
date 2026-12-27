@@ -13,7 +13,12 @@ from scipy.signal import resample_poly
 
 N = 343980
 folder = os.environ["EVAL_DIR"]
-cases = [c for c in json.load(open(f"{folder}/cases.json")) if c["id"].endswith("-0") and c["di"] in ("Raid", "John", "Hotrod")]
+RIFFS = ("Raid", "John", "Hotrod")
+FIRST = ("deluxe", "ac10", "jc120", "dumble", "jcm800", "v2", "evh5153")
+every = sorted((c for c in json.load(open(f"{folder}/cases.json")) if c["id"].endswith("-0") and c["di"] in RIFFS), key=lambda c: c["id"])
+amps = sorted({c["amp"] for c in every})
+# All three riffs for the first seven amps, one each for the rest.
+cases = [c for c in every if c["amp"] in FIRST or c["di"] == RIFFS[amps.index(c["amp"]) % 3]]
 model = onnxruntime.InferenceSession(sys.argv[2])
 backing = soundfile.read(sys.argv[1], dtype="float32")[0][44100 * 14 : 44100 * 14 + N].T
 rms = lambda x: np.sqrt((x**2).mean())

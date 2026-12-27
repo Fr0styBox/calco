@@ -9,7 +9,7 @@ const round = (v: number[]) => v.map((x) => Math.round(x * 100) / 100);
 
 if (!isMainThread) {
   const nam = await engine();
-  const amp = workerData as keyof typeof AMPS;
+  const amp = workerData as string;
   await nam.load(ampJson(amp));
   const out = [];
   for (const name of TRAIN) {
@@ -22,9 +22,9 @@ if (!isMainThread) {
   }
   parentPort!.postMessage(out);
 } else {
-  const queue = Object.keys(AMPS);
+  const queue = [...AMPS];
   const prints: unknown[] = [];
-  await Promise.all(Array.from({ length: 7 }, async () => {
+  await Promise.all(Array.from({ length: 6 }, async () => {
     for (let amp = queue.shift(); amp; amp = queue.shift())
       prints.push(...(await new Promise<unknown[]>((ok, no) => new Worker(new URL(import.meta.url), { workerData: amp }).on('message', ok).on('error', no))));
   }));

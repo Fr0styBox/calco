@@ -1,5 +1,9 @@
 import { batch, computed, effect, signal } from '@preact/signals';
 import { AMPS, CABS, RIFFS, type AmpInfo } from './catalog';
+import { bakeIr } from './dsp/cab-ir';
+import type { Echo } from './dsp/echo';
+import { zip } from './dsp/zip';
+import { fromHash, toHash, type LibrarySound, type Sound } from './share';
 import { Player, RATE } from './audio/player';
 import { activeLevel, loudest } from './dsp/features';
 import { levelAt, type Match } from './dsp/match';
@@ -20,7 +24,7 @@ const LISTEN_LEVEL = -20;
 export interface Amp extends AmpInfo { json?: string; tone?: T3kTone; models?: T3kModel[]; modelId?: number }
 export interface Stereo { left: Float32Array; right: Float32Array }
 export interface Song extends Stereo { title: string; demo: boolean }
-export type Stage = 'empty' | 'song' | 'working' | 'traced';
+export type Stage = 'empty' | 'song' | 'working' | 'traced' | 'shared';
 
 export const stage = signal<Stage>('empty');
 export const song = signal<Song | null>(null);
@@ -32,14 +36,26 @@ export const stem = signal<Stereo | null>(null);
 export const tracedRegion = signal({ start: 0, length: 16 });
 export const print = signal<number[] | null>(null);
 export const matches = signal<Match[]>([]);
+/** The delay heard on the record, if any. */
+export const echo = signal<Echo | null>(null);
+/** A sound opened from a link or the library, with no song behind it. */
+export const shared = signal<Sound | null>(null);
+export const library = signal<LibrarySound[]>([]);
 const ampLevels = signal<Record<string, [number, number][]>>({});
 export const extraAmps = signal<Amp[]>([]);
 export const amps = computed<Amp[]>(() => [...AMPS, ...extraAmps.value]);
 
 export const ampId = signal('jcm800');
 export const cabId = signal('celestion');
-export const settings = signal({ gain: 0, eq: [0, 0, 0, 0, 0], reverb: 0, volume: 0 });
-export const suggestion = computed(() => matches.value.find((m) => m.amp === ampId.value) ?? null);
+export const settings = signal({ gain: 0, eq: [0, 0, 0, 0, 0], reverb: 0, volume: 0, delay: 0, time: 0.4 });
+type Marks = Pick<Match, 'gain' | 'cab' | 'eq'> & { spectrum?: number[] };
+export const suggestion = computed<Marks | null>(() => matches.value.find((m) => m.amp === ampId.value) ?? (shared.value?.amp === ampId.value ? shared.value : null));
+/** Red marks for the two delay knobs. */
+export const delayMark = computed(() => {
+  const s = shared.value;
+  if (s) return s.delay > 0 ? { delay: s.delay, time: s.time } : null;
+  return echo.value && { delay: Math.round(echo.value.mix * 100) / 100, time: Math.round(echo.value.time * 1000) / 1000 };
+});
 export const amp = computed<Amp>(() => amps.value.find((a) => a.id === ampId.value) ?? AMPS[4]);
 
 export const side = signal<'record' | 'rig'>('record');
@@ -188,7 +204,10 @@ function setSong(s: Song) {
   const window = Math.min(16, length);
   // Songs rarely open with the part people want; start on the loudest stretch.
   const energy = loudest(mono(s), window, MODEL_RATE);
+  clearHash();
   batch(() => {
+    shared.value = null;
+    echo.value = null;
     song.value = s;
     region.value = { start: Math.min(length - window, energy.byteOffset / 4 / MODEL_RATE), length: window };
     stem.value = null;
@@ -212,7 +231,9 @@ export async function openDemo() {
 export function closeSong() {
   cancel();
   stopAll();
+  clearHash();
   batch(() => {
+    shared.value = null;
     song.value = null;
     stem.value = null;
     matches.value = [];
@@ -285,6 +306,7 @@ async function finishTrace(guitar: Stereo, r: { start: number; length: number })
     tracedRegion.value = r;
     print.value = res.print.spectrum;
     matches.value = res.matches;
+    echo.value = res.echo;
     ampLevels.value = res.levels;
     stage.value = 'traced';
     side.value = 'record';
@@ -339,7 +361,7 @@ export function resetToSuggestion() {
   if (!m) return;
   const cabChanged = cabId.value !== m.cab;
   cabId.value = m.cab;
-  settings.value = { ...settings.value, gain: m.gain, eq: m.eq.map((x) => Math.round(x * 2) / 2), volume: 0 };
+  settings.value = { ...settings.value, gain: m.gain, eq: m.eq.map((x) => Math.round(x * 2) / 2), volume: 0, reverb: shared.value?.reverb ?? 0, delay: 0, ...delayMark.value };
   if (cabChanged && current) void loadRig();
 }
 export function chooseCab(id: string) {
@@ -373,8 +395,8 @@ export function settingsText(): string {
   const line = (k: Key, v: number) => `${t(k)}: ${v > 0 ? '+' : ''}${num(v)} dB`;
   const cab = CABS.find((c) => c.id === cabId.value)?.name ?? t('noCab');
   return [
-    `${song.value?.title ?? 'Calco'}`,
-    `${amp.value.name} (NAM A2)${amp.value.tone ? ` ${amp.value.tone.url}` : ''}`,
+    title(),
+    `${ampName(amp.value)} (NAM A2)${amp.value.tone ? ` ${amp.value.tone.url}` : ''}`,
     `${t('cab')}: ${cab}`,
     line('drive', s.gain),
     `${line('bass', s.eq[0])} (120 Hz)`,
@@ -383,11 +405,111 @@ export function settingsText(): string {
     `${line('treble', s.eq[3])} (2.4 kHz)`,
     `${line('presence', s.eq[4])} (4.5 kHz)`,
     `${t('reverb')}: ${Math.round(s.reverb * 100)}%`,
+    ...(s.delay > 0 ? [`${t('delay')}: ${Math.round(s.delay * 100)}%, ${Math.round(s.time * 1000)} ms`] : []),
   ].join('\n');
 }
+const title = () => song.value?.title ?? shared.value?.song ?? 'Calco';
+export const ampName = (a: Amp) => (a.setting ? `${a.name}, ${t(a.setting === 'low' ? 'gainLow' : 'gainHigh')}` : a.name);
+
+// Taking the sound elsewhere
+
+function download(data: BlobPart, type: string, name: string) {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  Object.assign(document.createElement('a'), { href: url, download: name.replace(/[\\/:*?"<>|]/g, ' ') }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** A zip for the NAM plugin: the capture, the cab with the EQ inside, and the rest in words. */
+export async function exportRig() {
+  try {
+    const a = amp.value;
+    const s = settings.value;
+    const cab = cabId.value === 'none' ? null : (await fetchBuffer(`irs/${cabId.value}.wav`)).getChannelData(0);
+    const text = (x: string) => new TextEncoder().encode(x);
+    const extras = [s.delay > 0 && t('delay'), s.reverb > 0 && t('reverb')].filter(Boolean).join(', ');
+    const steps = [
+      // TONE3000 captures stay on TONE3000: the text links to the tone instead.
+      a.tone ? t('exportGet', a.tone.url) : t('exportAmp'),
+      t('exportIr'),
+      t('exportInput', num(s.gain)),
+      ...(extras ? [t('exportExtras', extras)] : []),
+    ];
+    download(zip([
+      ...(a.tone ? [] : [{ name: 'amp.nam', data: text(await ampJson(a)) }]),
+      { name: 'cab-and-eq.wav', data: new Uint8Array(encodeWav(bakeIr(cab, s.eq), RATE)) },
+      { name: t('exportFile'), data: text(`${settingsText()}\n\n${steps.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n${a.tone || a.json ? '' : `\n${t('exportCredit')}\n`}`) },
+    ]) as Uint8Array<ArrayBuffer>, 'application/zip', `${title()} (Calco).zip`);
+  } catch (e) {
+    console.error('Export failed:', e);
+    fail('errExport');
+  }
+}
+
+const currentSound = (): Sound | null => {
+  const { gain, eq, reverb, delay, time } = settings.value;
+  // Added captures live on this computer only, so a link could not bring them back.
+  return AMPS.some((a) => a.id === ampId.value) ? { song: title(), amp: ampId.value, cab: cabId.value, gain, eq, reverb, delay, time } : null;
+};
+export function shareLink(): string | null {
+  const s = currentSound();
+  return s && location.origin + location.pathname + toHash(s);
+}
+export async function copyLink() {
+  const link = shareLink();
+  if (!link) return void fail('errShareOwn');
+  await copyText(link, 'linkCopied');
+}
+async function copyText(text: string, done: Key) {
+  try {
+    await navigator.clipboard.writeText(text);
+    flash(done);
+  } catch {
+    fail('errCopy');
+  }
+}
+
+const clearHash = () => location.hash && history.replaceState(null, '', location.pathname + location.search);
+
+export async function loadLibrary() {
+  try {
+    const list = (await (await fetch(`${base}sounds.json`)).json()) as LibrarySound[];
+    library.value = list.flatMap((x) => {
+      const s = fromHash(toHash(x));
+      return s ? [{ ...s, id: String(x.id), by: String(x.by) }] : [];
+    });
+  } catch {
+    // The page works without it.
+  }
+}
+/** Opens the sound named in the address, if there is one. */
+export async function openAddress() {
+  if (!/^#(amp|song|sound)=/.test(location.hash)) return;
+  const id = new URLSearchParams(location.hash.slice(1)).get('sound');
+  if (id && !library.value.length) await loadLibrary();
+  const s = id ? library.value.find((x) => x.id === id) : fromHash(location.hash);
+  if (!s) return void fail('errLink');
+  cancel();
+  stopAll();
+  error.value = null;
+  batch(() => {
+    song.value = null;
+    stem.value = null;
+    matches.value = [];
+    print.value = null;
+    echo.value = null;
+    shared.value = s;
+    stage.value = 'shared';
+    side.value = 'rig';
+  });
+  chooseAmp(s.amp);
+  try {
+    ampLevels.value = await ask({ type: 'levels' });
+  } catch {
+    fail('errAudio');
+  }
+}
 export async function copySettings() {
-  await navigator.clipboard.writeText(settingsText());
-  flash('copied');
+  await copyText(settingsText(), 'copied');
 }
 function flash(key: Key) {
   notice.value = t(key);
@@ -446,7 +568,11 @@ export async function chooseModel(id: number) {
 /** On load: pick up the traced song, and the tone if we are back from TONE3000. */
 export async function restore() {
   const returning = new URLSearchParams(location.search).has('state');
-  if (!returning) return void saveSession(null);
+  void loadLibrary();
+  if (!returning) {
+    void saveSession(null);
+    return openAddress();
+  }
   try {
     const s = await loadSession();
     if (s) {
@@ -491,10 +617,10 @@ export async function play() {
     const p = await getPlayer();
     await p.ctx.resume();
     await loadRig();
-    const b = await buffers();
+    const b = stem.value ? await buffers() : null;
     const riff = source.value === 'live' ? null : await fetchBuffer(`riffs/${source.value}.flac`);
     if (token !== playToken) return;
-    await p.play(recordMode.value === 'song' ? b.song : b.guitar, riff, b.band);
+    await p.play(b && (recordMode.value === 'song' ? b.song : b.guitar), riff, b && b.band);
     p.hear(side.value, withBand.value);
     playing.value = true;
   } catch {
@@ -583,8 +709,5 @@ export async function setLevel() {
 export async function saveStem() {
   const s = await resample(stem.value!);
   // Mono, 48 kHz, 24-bit: also what TONE3000's search by audio takes.
-  const url = URL.createObjectURL(new Blob([encodeWav(mono(s), RATE)], { type: 'audio/wav' }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: `${song.value!.title} (guitar).wav` });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  download(encodeWav(mono(s), RATE), 'audio/wav', `${song.value!.title} (guitar).wav`);
 }

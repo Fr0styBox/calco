@@ -71,7 +71,7 @@ export function Knob({ label, value, min, max, step, mark, format, onChange }: P
       </svg>
       <span class="knob-label">{label}</span>
       <span class="knob-value">{format(value)}</span>
-      <span class="knob-pen" aria-hidden="true">{mark === null ? '' : format(mark)}</span>
+      <span class="knob-pen" aria-hidden="true">{mark === null ? '' : format(mark).replace(/ ?(%|ms)$/, '')}</span>
     </div>
   );
 }

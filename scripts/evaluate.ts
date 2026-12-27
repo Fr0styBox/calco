@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { CABS, LIB, ampJson, db, decode, di, engine } from './lib.ts';
 import { measure } from '../src/dsp/features.ts';
 import { match, type Match } from '../src/dsp/match.ts';
+import { family } from '../src/catalog.ts';
 import { EQ, biquad, filter } from '../src/dsp/eq.ts';
 import { convolve } from '../src/dsp/convolve.ts';
 
@@ -14,17 +15,25 @@ const dir = process.env.EVAL_DIR!;
 const { prints, cabs } = JSON.parse(readFileSync(new URL('../public/prints.json', import.meta.url), 'utf8'));
 const cases = JSON.parse(readFileSync(`${dir}/cases.json`, 'utf8'));
 const read = (f: string) => { const b = readFileSync(f); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
-const rank = (m: Match[], amp: string) => m.findIndex((x) => x.amp === amp);
+const rank = (m: Match[], amp: string) => {
+  const i = m.findIndex((x) => family(x.amp) === family(amp));
+  return i < 0 ? Infinity : i;
+};
 const report = (name: string, ranks: number[]) => console.log(name, `n=${ranks.length}`, 'top1', (ranks.filter((r) => r === 0).length / ranks.length).toFixed(2), 'top3', (ranks.filter((r) => r < 3).length / ranks.length).toFixed(2));
 
-report('isolated guitar', cases.map((c: any) => rank(match(measure(read(`${dir}/${c.id}.f32`)), prints, cabs), c.amp)));
+const alone = cases.map((c: any) => match(c.print, prints, cabs));
+report('isolated guitar', cases.map((c: any, i: number) => rank(alone[i], c.amp)));
+// Only where the right capture was found: gain on another one means something else.
+const gains = cases.flatMap((c: any, i: number) => alone[i].filter((m: Match) => m.amp === c.amp).map((m: Match) => [Math.abs(m.gain - c.gain), Math.abs(c.gain)]));
+console.log('drive off by', (gains.reduce((a: number, b: number[]) => a + b[0], 0) / gains.length).toFixed(1), 'dB; always saying 0 is off by', (gains.reduce((a: number, b: number[]) => a + b[1], 0) / gains.length).toFixed(1), 'dB');
 
 const sep = cases.filter((c: any) => existsSync(`${dir}/${c.id}.sep`));
 const nam = await engine();
 const irs = Object.fromEntries(CABS.map((c) => [c, decode(`${LIB}/irs/${c}.wav`)]));
 const render = async (x: Float32Array, m: { amp: string; gain: number; cab: string; eq: number[] }) => {
   await nam.load(ampJson(m.amp as never));
-  let y = convolve(nam.render(x, db(m.gain)), irs[m.cab]);
+  let y = nam.render(x, db(m.gain));
+  if (m.cab !== 'none') y = convolve(y, irs[m.cab]);
   EQ.forEach((b, k) => (y = filter(y, biquad(b, m.eq[k]))));
   return measure(y).spectrum;
 };

@@ -1,0 +1,35 @@
+# A maintainer adds the "approved" label to a sound issue; this puts it in the library.
+name: Add approved sound
+on:
+  issues:
+    types: [labeled]
+concurrency: sounds
+jobs:
+  add:
+    if: github.event.label.name == 'approved'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # Written by strangers: only ever read as data, never pasted into a command.
+      ISSUE_BODY: ${{ github.event.issue.body }}
+      ISSUE_USER: ${{ github.event.issue.user.login }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/add-sound.ts
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Add the sound from #$ISSUE_NUMBER" public/sounds.json
+          git push
+          gh workflow run pages.yml --ref main
+          gh issue close "$ISSUE_NUMBER" --comment "Added. It will be on the site in a couple of minutes. Thank you!"

@@ -4,7 +4,8 @@ Calco's own code is MIT (see LICENSE). It ships or loads the following.
 
 | What | Where | From | License |
 | --- | --- | --- | --- |
-| NAM A2 captures, cabinet and reverb impulse responses, dry guitar riffs | `public/models`, `public/irs`, `public/riffs`, and the guitar in `public/demo` | [tone-3000/nam-wasm](https://github.com/tone-3000/nam-wasm) `library/` | MIT, below |
+| NAM A2 captures whose names end in `-lo` or `-hi`, renamed | `public/models` | [guitarlum/VoLum](https://github.com/guitarlum/VoLum) `rigs/`, amp profiles by Lum, at commit fa43547 | MIT, below |
+| The other NAM A2 captures, cabinet and reverb impulse responses, dry guitar riffs | `public/models`, `public/irs`, `public/riffs`, and the guitar in `public/demo` | [tone-3000/nam-wasm](https://github.com/tone-3000/nam-wasm) `library/` | MIT, below |
 | NAM engine (`nam-worklet.js`, `nam-engine.wasm`) | `public/engine` | [neural-amp-modeler-wasm](https://github.com/tone-3000/nam-wasm) 4.1.0 | MIT, below |
 | HTDemucs 6-source weights, ONNX export | downloaded at run time | [Andremi/audioweb-models](https://huggingface.co/Andremi/audioweb-models), from [Demucs](https://github.com/facebookresearch/demucs) by Meta | MIT |
 | ONNX Runtime Web | bundled | [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime) | MIT |
@@ -15,7 +16,16 @@ The TONE3000 logo belongs to TONE3000. Amplifier and speaker names are trademark
 of their owners, used only to say what was captured. Calco is not affiliated with
 or endorsed by any of them.
 
-## nam-wasm
+The two licenses below share one text and differ in the copyright notice.
+
+## VoLum
+
+```
+Copyright (c) 2024-2026 Steffen Dangmann and VoLum contributors
+Portions copyright (c) 2022-2025 Steven Atkinson and contributors
+```
+
+## nam-wasm, and the license text for both
 
 ```
 MIT License

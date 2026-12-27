@@ -1,11 +1,13 @@
 import { OfflineNam } from '../dsp/nam-offline';
 import { activeLevel, DI_LEVEL, loudest, measure, type Print } from '../dsp/features';
+import { findEcho, type Echo } from '../dsp/echo';
 import { levels, match, type AmpPrint, type CabPrint, type Match } from '../dsp/match';
 
 type Request =
+  | { id: number; type: 'levels' }
   | { id: number; type: 'match'; audio: Float32Array }
   | { id: number; type: 'learn'; amp: string; hasCab: boolean; json: string; riffs: { id: string; audio: Float32Array }[] };
-export interface MatchReply { print: Print; matches: Match[]; levels: Record<string, [number, number][]> }
+export interface MatchReply { print: Print; matches: Match[]; echo: Echo | null; levels: Record<string, [number, number][]> }
 
 const GAINS = [-12, -6, 0, 6, 12];
 let table: Promise<{ prints: AmpPrint[]; cabs: CabPrint[] }> | null = null;
@@ -20,9 +22,10 @@ const prints = () =>
 
 async function handle(m: Request): Promise<unknown> {
   const t = await prints();
+  if (m.type === 'levels') return levels(t.prints);
   if (m.type === 'match') {
     const print = measure(m.audio);
-    return { print, matches: match(print, t.prints, t.cabs), levels: levels(t.prints) } satisfies MatchReply;
+    return { print, matches: match(print, t.prints, t.cabs), echo: findEcho(m.audio), levels: levels(t.prints) } satisfies MatchReply;
   }
   nam ??= fetch(`${base}engine/nam-engine.wasm`)
     .then((r) => r.arrayBuffer())
