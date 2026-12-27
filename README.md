@@ -2,7 +2,7 @@
 
 # Calco
 
-**Trace the guitar sound of any song.** Drop a song in and Calco pulls out the guitar, finds the amp, cab and settings that come closest, and lets you play through them, all in the browser.
+**Trace the guitar sound of any song.** Search for a song and Calco pulls out the guitar, finds the amp, cab and settings that come closest, and lets you play through them, all in the browser.
 
 ### [Open Calco](https://leofdezzz.github.io/calco/)
 
@@ -12,14 +12,15 @@
 
 ## What it does
 
-1. **Pulls out the guitar.** You frame 8 to 45 seconds of the song and [Demucs](https://github.com/facebookresearch/demucs) separates it on your own machine.
-2. **Finds the rig.** The guitar is compared with seven real amps, captured with [Neural Amp Modeler](https://www.neuralampmodeler.com/) A2 by [TONE3000](https://www.tone3000.com), at seven gain settings and through four cabs.
-3. **Writes down the settings.** Drive, five EQ bands and cab, marked in red pen like a studio recall sheet. Copy them as text for your own plugin or pedal.
-4. **Lets you play it.** Plug in your guitar, or use one of six dry riffs, and switch between the record and your rig at matched volume. You can also play over the song with its guitar turned down.
+1. **Takes any song.** Search by name, open it on YouTube, and Calco listens to that tab for 30 seconds. Or use an audio file of your own.
+2. **Pulls out the guitar.** You frame 8 to 45 seconds of the song and [Demucs](https://github.com/facebookresearch/demucs) separates it on your own machine.
+3. **Finds the rig.** The guitar is compared with seven real amps, captured with [Neural Amp Modeler](https://www.neuralampmodeler.com/) A2 by [TONE3000](https://www.tone3000.com), at seven gain settings and through four cabs.
+4. **Writes down the settings.** Drive, five EQ bands and cab, marked in red pen like a studio recall sheet. Copy them as text for your own plugin or pedal.
+5. **Lets you play it.** Plug in your guitar, or use one of six dry riffs, and switch between the record and your rig at matched volume. You can also play over the song with its guitar turned down.
 
 Add any `.nam` file and Calco listens to it and ranks it with the rest.
 
-There is no server and no account. The song never leaves your computer.
+There is no server and no account. The audio never leaves your computer; only the words you search for go to Apple's catalogue search.
 
 ![The rig sheet: amp, knobs with the traced settings in red, closest amps and spectrum](docs/rig.png)
 
@@ -48,6 +49,8 @@ Use an audio interface and headphones. Choose **My guitar** in the bar at the bo
 Shortcuts: <kbd>Space</kbd> plays and stops, <kbd>X</kbd> switches between the record and your rig. Double-click a knob to send it back to its red mark.
 
 ## Browser support
+
+Listening to a tab needs Chrome, Edge or another Chromium browser on a computer. Elsewhere, use an audio file.
 
 Tested in Chrome 159 on Linux. Firefox and Safari should work but have not been tested yet; reports are welcome.
 
@@ -78,6 +81,8 @@ Without a key, download a `.nam` from TONE3000 and add it by hand. This round tr
 
 | | |
 | --- | --- |
+| `src/search.ts` | Finds songs by name. Titles only: catalogue previews are not licensed for this use |
+| `src/audio/listen.ts` | Records the sound of a tab you pick |
 | `src/dsp/demucs.ts` | STFT and inverse around the HTDemucs graph |
 | `src/workers/separate.ts` | Runs the model on WebGPU, or on the CPU if that fails |
 | `src/dsp/features.ts` | Turns audio into a print: 21 bands of spectrum and 3 measures of saturation |

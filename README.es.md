@@ -2,7 +2,7 @@
 
 # Calco
 
-**Calca el sonido de guitarra de cualquier canción.** Suelta una canción y Calco separa la guitarra, busca el ampli, la caja y los ajustes que más se acercan y te deja tocar con ellos, todo en el navegador.
+**Calca la guitarra de cualquier canción.** Busca una canción y Calco separa la guitarra, busca el ampli, la caja y los ajustes que más se acercan y te deja tocar con ellos, todo en el navegador.
 
 ### [Abrir Calco](https://leofdezzz.github.io/calco/)
 
@@ -10,12 +10,13 @@
 
 ## Qué hace
 
-1. **Separa la guitarra.** Encuadras entre 8 y 45 segundos y [Demucs](https://github.com/facebookresearch/demucs) la extrae en tu propio ordenador.
-2. **Busca el equipo.** La compara con siete amplis reales, capturados por [TONE3000](https://www.tone3000.com) con [Neural Amp Modeler](https://www.neuralampmodeler.com/) A2, a siete ganancias y con cuatro cajas.
-3. **Apunta los ajustes.** Ganancia, cinco bandas de EQ y caja, marcados a rotulador como en una hoja de estudio. Puedes copiarlos como texto.
-4. **Te deja tocarlo.** Conecta la guitarra o usa uno de los seis riffs, y alterna entre el disco y tu equipo al mismo volumen.
+1. **Acepta cualquier canción.** Búscala por nombre, ábrela en YouTube y Calco escucha esa pestaña 30 segundos (en Chrome o Edge). También puedes usar un archivo tuyo.
+2. **Separa la guitarra.** Encuadras entre 8 y 45 segundos y [Demucs](https://github.com/facebookresearch/demucs) la extrae en tu propio ordenador.
+3. **Busca el equipo.** La compara con siete amplis reales, capturados por [TONE3000](https://www.tone3000.com) con [Neural Amp Modeler](https://www.neuralampmodeler.com/) A2, a siete ganancias y con cuatro cajas.
+4. **Apunta los ajustes.** Ganancia, cinco bandas de EQ y caja, marcados a rotulador como en una hoja de estudio. Puedes copiarlos como texto.
+5. **Te deja tocarlo.** Conecta la guitarra o usa uno de los seis riffs, y alterna entre el disco y tu equipo al mismo volumen.
 
-También puedes añadir cualquier archivo `.nam` y Calco lo comparará con los demás. No hay servidor ni cuentas: la canción no sale de tu ordenador.
+También puedes añadir cualquier archivo `.nam` y Calco lo comparará con los demás. No hay servidor ni cuentas: el audio no sale de tu ordenador; solo se envía al buscador de Apple el texto que escribes.
 
 ## ¿Cuánto se acerca?
 

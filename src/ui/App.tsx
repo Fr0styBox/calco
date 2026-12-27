@@ -5,6 +5,8 @@ import { BANDS, center } from '../dsp/features';
 import { EQ, EQ_LIMIT, responseDb } from '../dsp/eq';
 import { lang, num, setLang, t } from '../i18n';
 import * as s from '../store';
+import { canListen } from '../audio/listen';
+import { searchSongs, youtubeUrl, type Found } from '../search';
 import { t3kEnabled } from '../tone3000';
 import { AmpDrawing } from './AmpDrawing';
 import { Curve } from './Curve';
@@ -83,6 +85,7 @@ export function App() {
             <button onClick={() => (s.error.value = null)}>{t('dismiss')}</button>
           </p>
         )}
+        {s.opening.value && <p class="toast">{t('opening')}</p>}
         {s.notice.value && <p class="toast">{s.notice.value}</p>}
       </div>
       {s.t3kSplash.value && <Splash />}
@@ -116,33 +119,111 @@ function Empty() {
       <div class="copy copy-pink" aria-hidden="true" />
       <div class="copy copy-yellow" aria-hidden="true" />
       <section class="sheet sheet-white hero">
-        <h1>{t('headline')}</h1>
+        <div class="hero-main">
+          <h1>{t('headline')}</h1>
+          <HeroDrawing />
+        </div>
         <div class="hero-side">
           <p class="intro">{t('intro')}</p>
-          <div class="drop">
-            <strong>{t('drop')}</strong>
+          <Finder />
+          <div class="own">
+            <p>{t('orFile')}</p>
             <div class="row">
-              <FileButton accept="audio/*,.flac,.m4a,.ogg,.opus" onFile={s.openSong} class="main">{t('choose')}</FileButton>
+              <FileButton accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus" onFile={s.openSong}>{t('choose')}</FileButton>
               <button onClick={s.openDemo}>{t('demo')}</button>
             </div>
             <small>{t('private')}</small>
           </div>
         </div>
-        <HeroDrawing />
       </section>
+    </div>
+  );
+}
+
+function Finder() {
+  const text = useSignal('');
+  const found = useSignal<Found[] | null>(null);
+  const state = useSignal<'idle' | 'busy' | 'failed'>('idle');
+  const chosen = useSignal<Found | null>(null);
+  const request = useRef<AbortController | null>(null);
+  const search = async (e: Event) => {
+    e.preventDefault();
+    if (!text.value.trim()) return;
+    request.current?.abort();
+    const mine = (request.current = new AbortController());
+    chosen.value = null;
+    state.value = 'busy';
+    try {
+      found.value = await searchSongs(text.value, mine.signal);
+      state.value = 'idle';
+    } catch {
+      if (mine.signal.aborted) return;
+      found.value = null;
+      state.value = 'failed';
+    }
+  };
+  const left = s.listening.value;
+  const pick = chosen.value;
+  return (
+    <div class="finder">
+      <form onSubmit={search} role="search">
+        <label for="song-search">{t('search')}</label>
+        <div class="search-row">
+          <input id="song-search" type="search" autocomplete="off" placeholder={t('searchHint')} value={text.value} onInput={(e) => (text.value = e.currentTarget.value)} />
+          <button class="main">{t('searchGo')}</button>
+        </div>
+      </form>
+      <div aria-live="polite">
+        {state.value === 'busy' && <p>{t('searching')}</p>}
+        {state.value === 'failed' && <p>{t('errSearch')}</p>}
+        {state.value === 'idle' && found.value?.length === 0 && <p>{t('nothing')}</p>}
+      </div>
+      {state.value === 'idle' && !pick && !!found.value?.length && (
+        <ul class="results">
+          {found.value.map((f) => (
+            <li key={`${f.title}|${f.artist}|${f.year}`}>
+              <button onClick={() => (chosen.value = f)}>
+                <strong>{f.title}</strong>
+                <span>{f.artist}</span>
+                <span class="year">{f.year}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {pick && (
+        <div class="listen">
+          <p class="picked"><strong>{pick.title}</strong> {pick.artist} {pick.store && <a href={pick.store} target="_blank" rel="noopener">Apple Music</a>}</p>
+          {left !== null ? (
+            <div class="work" role="status">
+              <p>{t('listenLeft', Math.ceil(left))}</p>
+              <progress value={s.LISTEN_SECONDS - left} max={s.LISTEN_SECONDS} />
+              <button onClick={s.finishListening}>{t('listenStop')}</button>
+            </div>
+          ) : (
+            <>
+              <ol>
+                <li><p>{t('step1')}</p><a class="button" href={youtubeUrl(pick)} target="_blank" rel="noopener">{t('openYoutube')}</a></li>
+                <li><p>{t(canListen() ? 'step2' : 'noListen')}</p>{canListen() && <button class="main" onClick={() => s.listen(pick)}>{t('listen')}</button>}</li>
+              </ol>
+              <button class="plain" onClick={() => (chosen.value = null)}>{t('back')}</button>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
 /** A row of recall-sheet knobs, already marked: the output, shown before the input. */
 function HeroDrawing() {
-  const marks = [38, -52, 14, 71, -20, 96];
+  const marks = [38, -52, 14, 71];
   const p = (cx: number, deg: number, r: number) => {
     const a = ((deg - 90) * Math.PI) / 180;
     return [cx + r * Math.cos(a), 80 + r * Math.sin(a)];
   };
   return (
-    <svg class="hero-drawing" viewBox="0 0 960 160" aria-hidden="true">
+    <svg class="hero-drawing" viewBox="0 0 640 160" aria-hidden="true">
       {marks.map((d, k) => {
         const cx = 80 + k * 160;
         const [x1, y1] = p(cx, d, 20);

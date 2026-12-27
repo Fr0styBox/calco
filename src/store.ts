@@ -8,6 +8,8 @@ import type { SeparateReply } from './workers/separate';
 import { encodeWav } from './dsp/wav';
 import { num, t, type Key } from './i18n';
 import { loadSession, saveSession } from './session';
+import { listenToTab, NoTabAudio } from './audio/listen';
+import type { Found } from './search';
 import { fetchModelJson, fetchTone, finishSelect, openSelect, type T3kModel, type T3kTone } from './tone3000';
 
 const base = new URL('./', document.baseURI).href;
@@ -121,13 +123,62 @@ async function playable(s: Stereo, level: number | null): Promise<AudioBuffer> {
 
 // Song
 
-export async function openSong(f: File) {
+/** True while a file is being read, so nothing reloads the page or looks idle meanwhile. */
+export const opening = signal(false);
+
+export async function openSong(f: File): Promise<void> {
   error.value = null;
+  if (/\.nam$/i.test(f.name)) return importNam(f);
+  opening.value = true;
   try {
-    const s = toStereo(await decodeAt(await f.arrayBuffer(), MODEL_RATE));
-    setSong({ ...s, title: f.name.replace(/\.[^.]+$/, ''), demo: false });
-  } catch {
-    fail('errDecode');
+    await openAudio(await f.arrayBuffer(), f.name.replace(/\.[^.]+$/, ''));
+  } catch (e) {
+    console.error('Reading the file failed:', e);
+    fail('errRead', f.name);
+  } finally {
+    opening.value = false;
+  }
+}
+async function openAudio(data: ArrayBuffer, title: string) {
+  let buffer: AudioBuffer;
+  try {
+    buffer = await decodeAt(data, MODEL_RATE);
+  } catch (e) {
+    console.error('Decoding failed:', e);
+    return void fail('errDecode', title);
+  }
+  setSong({ ...toStereo(buffer), title, demo: false });
+}
+
+export const LISTEN_SECONDS = 30;
+/** Seconds left while recording a tab; null when not. */
+export const listening = signal<number | null>(null);
+let stopListening: AbortController | null = null;
+export const finishListening = () => stopListening?.abort();
+
+export async function listen(found: Found | null) {
+  if (stopListening) return;
+  error.value = null;
+  stopListening = new AbortController();
+  try {
+    const data = await listenToTab(LISTEN_SECONDS, (left) => (listening.value = left), stopListening.signal);
+    listening.value = null;
+    opening.value = true;
+    const buffer = await decodeAt(data, MODEL_RATE);
+    const s = toStereo(buffer);
+    if (activeLevel(mono(s)) < -65) return void fail('errSilentTab');
+    setSong({ ...s, title: found ? `${found.title}, ${found.artist}` : t('tabTitle'), demo: false });
+  } catch (e) {
+    if (e instanceof NoTabAudio) fail('errNoTabAudio');
+    // Closing the picker is a choice, not an error.
+    else if (!(e instanceof DOMException && e.name === 'NotAllowedError')) {
+      console.error('Listening failed:', e);
+      fail('errListen');
+    }
+  } finally {
+    stopListening = null;
+    listening.value = null;
+    opening.value = false;
   }
 }
 function setSong(s: Song) {
@@ -343,7 +394,8 @@ function flash(key: Key) {
   setTimeout(() => (notice.value = null), 2500);
 }
 
-export async function importNam(f: File) {
+export async function importNam(f: File): Promise<void> {
+  if (!/\.nam$/i.test(f.name)) return openSong(f);
   try {
     await addAmp({ id: `file-${f.name}`, name: f.name.replace(/\.nam$/i, ''), json: await f.text() });
   } catch {
