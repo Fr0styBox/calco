@@ -1,0 +1,22 @@
+name: Use settings-text helpers in store
+on:
+  push:
+    branches: [refactor/settings-text]
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refactor/settings-text
+      - run: |
+          git apply changes.patch
+          rm changes.patch
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git rm -q .github/workflows/apply-store-refactor.yml
+          git add -A
+          git commit -m "Use settings-text helpers in store"
+          git push
